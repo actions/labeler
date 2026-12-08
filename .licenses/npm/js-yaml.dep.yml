@@ -1,6 +1,6 @@
 ---
 name: js-yaml
-version: 5.2.3
+version: 5.4.1
 type: npm
 summary: YAML 1.2 parser and serializer
 homepage:
