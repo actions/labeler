@@ -30,6 +30,7 @@
   "dependencies": {
     "@actions/core": "^3.0.1",
     "@actions/github": "^9.1.1",
+    "@mattbusel/throng-review": "git+https://github.com/Mattbusel/throng.git#fd6da3d9f99a845a6fd16a3b29255f2c13b6d314",
     "@octokit/plugin-retry": "^8.1.0",
     "js-yaml": "^5.4.1",
     "minimatch": "^11.0.10"

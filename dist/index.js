@@ -31154,6 +31154,51 @@ function qstring(str) {
 /************************************************************************/
 var __webpack_exports__ = {};
 
+;// CONCATENATED MODULE: ./node_modules/@mattbusel/throng-review/coordinates.mjs
+/**
+ * Iterate actual rows of a single-file unified patch, including partial host API hunks.
+ * The iterator does not assert completeness or validate the patch against a commit.
+ */
+function* patchCoordinates(patch) {
+  if (typeof patch !== 'string') throw new TypeError('expected a file patch')
+  let left = 0, right = 0, oldLine = 0, newLine = 0
+  let cursor = 0
+  while (cursor < patch.length) {
+    const end = patch.indexOf('\n', cursor)
+    const row = patch.slice(cursor, end === -1 ? patch.length : end).replace(/\r$/, '')
+    cursor = end === -1 ? patch.length : end + 1
+    if (row.startsWith('@@')) {
+      left = right = 0
+      const h = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(row)
+      if (!h) continue
+      oldLine = Number(h[1])
+      newLine = Number(h[3])
+      left = Number(h[2] ?? 1)
+      right = Number(h[4] ?? 1)
+      if ((left && !oldLine) || (right && !newLine) ||
+          !Number.isSafeInteger(oldLine + left) || !Number.isSafeInteger(newLine + right)) {
+        left = right = 0
+      }
+      continue
+    }
+    if ((!left && !right) || row.startsWith('\\')) continue
+    if (row.startsWith('+') && right) {
+      right--
+      yield { type: 'added', oldLine: null, newLine: newLine++ }
+    } else if (row.startsWith('-') && left) {
+      left--
+      yield { type: 'removed', oldLine: oldLine++, newLine: null }
+    } else if ((row.startsWith(' ') || row === '') && left && right) {
+      // diff.suppressBlankEmpty drops the prefix on empty context lines.
+      left--
+      right--
+      yield { type: 'context', oldLine: oldLine++, newLine: newLine++ }
+    } else {
+      left = right = 0
+    }
+  }
+}
+
 ;// CONCATENATED MODULE: external "os"
 const external_os_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("os");
 ;// CONCATENATED MODULE: ./node_modules/@actions/core/lib/utils.js
@@ -38563,13 +38608,14 @@ const getChangedFiles = async (client, prNumber) => {
         repo: github_context.repo.repo,
         pull_number: prNumber
     });
-    const listFilesResponse = await client.paginate(listFilesOptions);
-    const changedFiles = listFilesResponse.map((f) => f.filename);
+    const listFilesResponse = (await client.paginate(listFilesOptions));
+    const filesByPath = new Map(listFilesResponse.map(file => [file.filename, file]));
+    const changedFiles = listFilesResponse.map(file => file.filename);
     core_debug('found changed files:');
     for (const file of changedFiles) {
         core_debug('  ' + file);
     }
-    return changedFiles;
+    return { changedFiles, filesByPath };
 };
 
 ;// CONCATENATED MODULE: ./lib/api/get-changed-pull-requests.js
@@ -38593,7 +38639,7 @@ async function* getPullRequests(client, prNumbers) {
             continue;
         }
         core_debug(`fetching changed files for pr #${prNumber}`);
-        const changedFiles = await getChangedFiles(client, prNumber);
+        const { changedFiles, filesByPath } = await getChangedFiles(client, prNumber);
         if (!changedFiles.length) {
             warning(`Pull request #${prNumber} has no changed files, skipping`);
             continue;
@@ -38601,7 +38647,8 @@ async function* getPullRequests(client, prNumbers) {
         yield {
             data: prData,
             number: prNumber,
-            changedFiles
+            changedFiles,
+            filesByPath
         };
     }
 }
@@ -45618,29 +45665,29 @@ function toChangedFilesMatchConfig(config) {
         changedFiles: validChangedFilesConfigs
     };
 }
-function checkAnyChangedFiles(changedFiles, globPatternsConfigs, dot) {
+function checkAnyChangedFiles(changedFiles, globPatternsConfigs, dot, onMatch) {
     core_debug(`   checking "changed-files" patterns`);
     for (const globPatternsConfig of globPatternsConfigs) {
         if (globPatternsConfig.anyGlobToAnyFile) {
-            if (checkIfAnyGlobMatchesAnyFile(changedFiles, globPatternsConfig.anyGlobToAnyFile, dot)) {
+            if (checkIfAnyGlobMatchesAnyFile(changedFiles, globPatternsConfig.anyGlobToAnyFile, dot, onMatch)) {
                 core_debug(`   "changed-files" matched`);
                 return true;
             }
         }
         if (globPatternsConfig.anyGlobToAllFiles) {
-            if (checkIfAnyGlobMatchesAllFiles(changedFiles, globPatternsConfig.anyGlobToAllFiles, dot)) {
+            if (checkIfAnyGlobMatchesAllFiles(changedFiles, globPatternsConfig.anyGlobToAllFiles, dot, onMatch)) {
                 core_debug(`   "changed-files" matched`);
                 return true;
             }
         }
         if (globPatternsConfig.allGlobsToAnyFile) {
-            if (checkIfAllGlobsMatchAnyFile(changedFiles, globPatternsConfig.allGlobsToAnyFile, dot)) {
+            if (checkIfAllGlobsMatchAnyFile(changedFiles, globPatternsConfig.allGlobsToAnyFile, dot, onMatch)) {
                 core_debug(`   "changed-files" matched`);
                 return true;
             }
         }
         if (globPatternsConfig.allGlobsToAllFiles) {
-            if (checkIfAllGlobsMatchAllFiles(changedFiles, globPatternsConfig.allGlobsToAllFiles, dot)) {
+            if (checkIfAllGlobsMatchAllFiles(changedFiles, globPatternsConfig.allGlobsToAllFiles, dot, onMatch)) {
                 core_debug(`   "changed-files" matched`);
                 return true;
             }
@@ -45649,29 +45696,29 @@ function checkAnyChangedFiles(changedFiles, globPatternsConfigs, dot) {
     core_debug(`   "changed-files" did not match`);
     return false;
 }
-function checkAllChangedFiles(changedFiles, globPatternsConfigs, dot) {
+function checkAllChangedFiles(changedFiles, globPatternsConfigs, dot, onMatch) {
     core_debug(`   checking "changed-files" patterns`);
     for (const globPatternsConfig of globPatternsConfigs) {
         if (globPatternsConfig.anyGlobToAnyFile) {
-            if (!checkIfAnyGlobMatchesAnyFile(changedFiles, globPatternsConfig.anyGlobToAnyFile, dot)) {
+            if (!checkIfAnyGlobMatchesAnyFile(changedFiles, globPatternsConfig.anyGlobToAnyFile, dot, onMatch)) {
                 core_debug(`   "changed-files" did not match`);
                 return false;
             }
         }
         if (globPatternsConfig.anyGlobToAllFiles) {
-            if (!checkIfAnyGlobMatchesAllFiles(changedFiles, globPatternsConfig.anyGlobToAllFiles, dot)) {
+            if (!checkIfAnyGlobMatchesAllFiles(changedFiles, globPatternsConfig.anyGlobToAllFiles, dot, onMatch)) {
                 core_debug(`   "changed-files" did not match`);
                 return false;
             }
         }
         if (globPatternsConfig.allGlobsToAnyFile) {
-            if (!checkIfAllGlobsMatchAnyFile(changedFiles, globPatternsConfig.allGlobsToAnyFile, dot)) {
+            if (!checkIfAllGlobsMatchAnyFile(changedFiles, globPatternsConfig.allGlobsToAnyFile, dot, onMatch)) {
                 core_debug(`   "changed-files" did not match`);
                 return false;
             }
         }
         if (globPatternsConfig.allGlobsToAllFiles) {
-            if (!checkIfAllGlobsMatchAllFiles(changedFiles, globPatternsConfig.allGlobsToAllFiles, dot)) {
+            if (!checkIfAllGlobsMatchAllFiles(changedFiles, globPatternsConfig.allGlobsToAllFiles, dot, onMatch)) {
                 core_debug(`   "changed-files" did not match`);
                 return false;
             }
@@ -45680,7 +45727,7 @@ function checkAllChangedFiles(changedFiles, globPatternsConfigs, dot) {
     core_debug(`   "changed-files" patterns matched`);
     return true;
 }
-function checkIfAnyGlobMatchesAnyFile(changedFiles, globs, dot) {
+function checkIfAnyGlobMatchesAnyFile(changedFiles, globs, dot, onMatch) {
     core_debug(`    checking "any-glob-to-any-file" config patterns`);
     const matchers = globs.map(g => new Minimatch(g, { dot }));
     for (const matcher of matchers) {
@@ -45690,13 +45737,14 @@ function checkIfAnyGlobMatchesAnyFile(changedFiles, globs, dot) {
         });
         if (matchedFile) {
             core_debug(`     "${printPattern(matcher)}" pattern matched ${matchedFile}`);
+            onMatch?.(matchedFile);
             return true;
         }
     }
     core_debug(`    none of the patterns matched any of the files`);
     return false;
 }
-function checkIfAllGlobsMatchAnyFile(changedFiles, globs, dot) {
+function checkIfAllGlobsMatchAnyFile(changedFiles, globs, dot, onMatch) {
     core_debug(`    checking "all-globs-to-any-file" config patterns`);
     const matchers = globs.map(g => new Minimatch(g, { dot }));
     for (const changedFile of changedFiles) {
@@ -45709,12 +45757,13 @@ function checkIfAllGlobsMatchAnyFile(changedFiles, globs, dot) {
             continue;
         }
         core_debug(`    all patterns matched ${changedFile}`);
+        onMatch?.(changedFile);
         return true;
     }
     core_debug(`    none of the files matched all patterns`);
     return false;
 }
-function checkIfAnyGlobMatchesAllFiles(changedFiles, globs, dot) {
+function checkIfAnyGlobMatchesAllFiles(changedFiles, globs, dot, onMatch) {
     core_debug(`    checking "any-glob-to-all-files" config patterns`);
     const matchers = globs.map(g => new Minimatch(g, { dot }));
     for (const matcher of matchers) {
@@ -45727,12 +45776,14 @@ function checkIfAnyGlobMatchesAllFiles(changedFiles, globs, dot) {
             continue;
         }
         core_debug(`    "${printPattern(matcher)}" pattern matched all files`);
+        if (changedFiles.length)
+            onMatch?.(changedFiles[0]);
         return true;
     }
     core_debug(`    none of the patterns matched all files`);
     return false;
 }
-function checkIfAllGlobsMatchAllFiles(changedFiles, globs, dot) {
+function checkIfAllGlobsMatchAllFiles(changedFiles, globs, dot, onMatch) {
     core_debug(`    checking "all-globs-to-all-files" config patterns`);
     const matchers = globs.map(g => new Minimatch(g, { dot }));
     for (const changedFile of changedFiles) {
@@ -45746,6 +45797,8 @@ function checkIfAllGlobsMatchAllFiles(changedFiles, globs, dot) {
         }
     }
     core_debug(`    all patterns matched all files`);
+    if (changedFiles.length)
+        onMatch?.(changedFiles[0]);
     return true;
 }
 
@@ -46054,6 +46107,7 @@ const getInputs = () => ({
 
 
 
+
 // GitHub Issues cannot have more than 100 labels
 const GITHUB_MAX_LABELS = 100;
 const run = () => labeler().catch(error => {
@@ -46080,6 +46134,7 @@ async function labeler() {
         const allLabels = new Set(preexistingLabels);
         // Track labels that would be added based on changed-files patterns
         const changedFilesLabels = new Set();
+        const matchedFiles = new Map();
         for (const [label, configs] of labelConfigs.entries()) {
             core_debug(`processing ${label}`);
             // If this config uses changed-files and we're skipping file-based labeling,
@@ -46089,7 +46144,12 @@ async function labeler() {
                 core_debug(`skipping ${label} (uses changed-files and max-files-changed exceeded)`);
                 continue;
             }
-            if (checkMatchConfigs(pullRequest.changedFiles, configs, dot)) {
+            let matchedFile;
+            if (checkMatchConfigs(pullRequest.changedFiles, configs, dot, path => {
+                matchedFile ??= path;
+            })) {
+                if (matchedFile)
+                    matchedFiles.set(label, matchedFile);
                 allLabels.add(label);
                 // Track if this label uses changed-files patterns
                 if (usesChangedFiles) {
@@ -46152,6 +46212,21 @@ async function labeler() {
             setFailed(apiError.message);
             return;
         }
+        const matches = newLabels.flatMap(label => {
+            const path = matchedFiles.get(label);
+            if (!path)
+                return [];
+            const file = pullRequest.filesByPath.get(path);
+            return [
+                {
+                    label,
+                    path,
+                    previousPath: file?.previous_filename,
+                    ...firstChanges(file?.patch)
+                }
+            ];
+        });
+        setOutput('new-label-matches', JSON.stringify(matches));
         setOutput('new-labels', newLabels.join(','));
         setOutput('all-labels', finalLabels.join(','));
         if (excessLabels.length) {
@@ -46159,34 +46234,49 @@ async function labeler() {
         }
     }
 }
-function checkMatchConfigs(changedFiles, matchConfigs, dot) {
+function firstChanges(patch) {
+    let firstAddedLine;
+    let firstRemovedLine;
+    if (patch) {
+        for (const row of patchCoordinates(patch)) {
+            if (row.type === 'added')
+                firstAddedLine ??= row.newLine;
+            if (row.type === 'removed')
+                firstRemovedLine ??= row.oldLine;
+            if (firstAddedLine && firstRemovedLine)
+                break;
+        }
+    }
+    return { firstAddedLine, firstRemovedLine };
+}
+function checkMatchConfigs(changedFiles, matchConfigs, dot, onMatch) {
     for (const config of matchConfigs) {
         core_debug(` checking config ${JSON.stringify(config)}`);
-        if (!checkMatch(changedFiles, config, dot)) {
+        if (!checkMatch(changedFiles, config, dot, onMatch)) {
             return false;
         }
     }
     return true;
 }
-function checkMatch(changedFiles, matchConfig, dot) {
+function checkMatch(changedFiles, matchConfig, dot, onMatch) {
     if (!Object.keys(matchConfig).length) {
         core_debug(`  no "any" or "all" patterns to check`);
         return false;
     }
     if (matchConfig.all) {
-        if (!checkAll(matchConfig.all, changedFiles, dot)) {
+        if (!checkAll(matchConfig.all, changedFiles, dot, onMatch)) {
             return false;
         }
     }
     if (matchConfig.any) {
-        if (!checkAny(matchConfig.any, changedFiles, dot)) {
+        if (!checkAny(matchConfig.any, changedFiles, dot, onMatch)) {
             return false;
         }
     }
     return true;
 }
 // equivalent to "Array.some()" but expanded for debugging and clarity
-function checkAny(matchConfigs, changedFiles, dot) {
+function checkAny(matchConfigs, changedFiles, dot, onMatch) {
     core_debug(`  checking "any" patterns`);
     if (!matchConfigs.length ||
         !matchConfigs.some(configOption => Object.keys(configOption).length)) {
@@ -46201,7 +46291,7 @@ function checkAny(matchConfigs, changedFiles, dot) {
             }
         }
         if (matchConfig.changedFiles) {
-            if (checkAnyChangedFiles(changedFiles, matchConfig.changedFiles, dot)) {
+            if (checkAnyChangedFiles(changedFiles, matchConfig.changedFiles, dot, onMatch)) {
                 core_debug(`  "any" patterns matched`);
                 return true;
             }
@@ -46217,7 +46307,7 @@ function checkAny(matchConfigs, changedFiles, dot) {
     return false;
 }
 // equivalent to "Array.every()" but expanded for debugging and clarity
-function checkAll(matchConfigs, changedFiles, dot) {
+function checkAll(matchConfigs, changedFiles, dot, onMatch) {
     core_debug(`  checking "all" patterns`);
     if (!matchConfigs.length ||
         !matchConfigs.some(configOption => Object.keys(configOption).length)) {
@@ -46236,7 +46326,7 @@ function checkAll(matchConfigs, changedFiles, dot) {
                 core_debug(`  no files to check "changed-files" patterns against`);
                 return false;
             }
-            if (!checkAllChangedFiles(changedFiles, matchConfig.changedFiles, dot)) {
+            if (!checkAllChangedFiles(changedFiles, matchConfig.changedFiles, dot, onMatch)) {
                 core_debug(`  "all" patterns did not match`);
                 return false;
             }

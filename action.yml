@@ -23,6 +23,8 @@ inputs:
     required: false
 
 outputs:
+  new-label-matches:
+    description: 'JSON array of matched paths and available line locations for new file-based labels'
   new-labels:
     description: 'A comma-separated list of all new labels'
   all-labels:

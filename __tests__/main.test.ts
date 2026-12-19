@@ -143,6 +143,44 @@ describe('run', () => {
     mockGithubContext.payload.pull_request.head = {ref: 'head-branch-name'};
     mockGithubContext.payload.pull_request.base = {ref: 'base-branch-name'};
   });
+  it('reports the first matching file and actual changed lines for new labels only', async () => {
+    configureInput({});
+    usingLabelerConfigYaml('mixed_labels.yml');
+    mockGithubContext.payload.pull_request.head = {ref: 'test/one'};
+    getPullMock.mockResolvedValue({data: {labels: [{name: 'component-b'}]}});
+    paginateMock.mockResolvedValue([
+      {filename: 'other.ts'},
+      {
+        filename: 'components/a/one.ts',
+        previous_filename: 'old.ts',
+        patch: '@@ -9,2 +12,2 @@\n context\n---count\n+++count'
+      },
+      {filename: 'components/a/two.ts'},
+      {filename: 'components/b/foo.ts'},
+      {filename: 'components/c/img.png'},
+      {filename: 'components/d/deleted.ts', patch: '@@ -4 +3,0 @@\n-old'}
+    ]);
+    await run();
+    expect(setOutputSpy).toHaveBeenCalledWith(
+      'new-label-matches',
+      JSON.stringify([
+        {
+          label: 'component-a',
+          path: 'components/a/one.ts',
+          previousPath: 'old.ts',
+          firstAddedLine: 13,
+          firstRemovedLine: 10
+        },
+        {label: 'component-c', path: 'components/c/img.png'},
+        {
+          label: 'component-d',
+          path: 'components/d/deleted.ts',
+          firstRemovedLine: 4
+        }
+      ])
+    );
+  });
+
   it('(with dot: false) adds labels to PRs that match our glob patterns', async () => {
     configureInput({});
     usingLabelerConfigYaml('only_pdfs.yml');
@@ -950,6 +988,7 @@ describe('run', () => {
 
       await run();
 
+      expect(setOutputSpy).toHaveBeenCalledWith('new-label-matches', '[]');
       // With limit 0, only branch-based labels should be applied
       expect(addLabelsMock).toHaveBeenCalledTimes(1);
       expect(addLabelsMock).toHaveBeenCalledWith({

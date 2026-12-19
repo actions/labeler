@@ -1,3 +1,4 @@
+import {patchCoordinates} from '@mattbusel/throng-review/coordinates';
 import * as core from '@actions/core';
 import * as github from '@actions/github';
 import * as pluginRetry from '@octokit/plugin-retry';
@@ -58,6 +59,7 @@ export async function labeler() {
     // Track labels that would be added based on changed-files patterns
     const changedFilesLabels: Set<string> = new Set<string>();
 
+    const matchedFiles = new Map<string, string>();
     for (const [label, configs] of labelConfigs.entries()) {
       core.debug(`processing ${label}`);
 
@@ -71,7 +73,13 @@ export async function labeler() {
         continue;
       }
 
-      if (checkMatchConfigs(pullRequest.changedFiles, configs, dot)) {
+      let matchedFile: string | undefined;
+      if (
+        checkMatchConfigs(pullRequest.changedFiles, configs, dot, path => {
+          matchedFile ??= path;
+        })
+      ) {
+        if (matchedFile) matchedFiles.set(label, matchedFile);
         allLabels.add(label);
         // Track if this label uses changed-files patterns
         if (usesChangedFiles) {
@@ -170,6 +178,20 @@ export async function labeler() {
       return;
     }
 
+    const matches = newLabels.flatMap(label => {
+      const path = matchedFiles.get(label);
+      if (!path) return [];
+      const file = pullRequest.filesByPath.get(path);
+      return [
+        {
+          label,
+          path,
+          previousPath: file?.previous_filename,
+          ...firstChanges(file?.patch)
+        }
+      ];
+    });
+    core.setOutput('new-label-matches', JSON.stringify(matches));
     core.setOutput('new-labels', newLabels.join(','));
     core.setOutput('all-labels', finalLabels.join(','));
 
@@ -184,14 +206,28 @@ export async function labeler() {
   }
 }
 
+function firstChanges(patch?: string) {
+  let firstAddedLine: number | undefined;
+  let firstRemovedLine: number | undefined;
+  if (patch) {
+    for (const row of patchCoordinates(patch)) {
+      if (row.type === 'added') firstAddedLine ??= row.newLine;
+      if (row.type === 'removed') firstRemovedLine ??= row.oldLine;
+      if (firstAddedLine && firstRemovedLine) break;
+    }
+  }
+  return {firstAddedLine, firstRemovedLine};
+}
+
 export function checkMatchConfigs(
   changedFiles: string[],
   matchConfigs: MatchConfig[],
-  dot: boolean
+  dot: boolean,
+  onMatch?: (path: string) => void
 ): boolean {
   for (const config of matchConfigs) {
     core.debug(` checking config ${JSON.stringify(config)}`);
-    if (!checkMatch(changedFiles, config, dot)) {
+    if (!checkMatch(changedFiles, config, dot, onMatch)) {
       return false;
     }
   }
@@ -202,7 +238,8 @@ export function checkMatchConfigs(
 function checkMatch(
   changedFiles: string[],
   matchConfig: MatchConfig,
-  dot: boolean
+  dot: boolean,
+  onMatch?: (path: string) => void
 ): boolean {
   if (!Object.keys(matchConfig).length) {
     core.debug(`  no "any" or "all" patterns to check`);
@@ -210,13 +247,13 @@ function checkMatch(
   }
 
   if (matchConfig.all) {
-    if (!checkAll(matchConfig.all, changedFiles, dot)) {
+    if (!checkAll(matchConfig.all, changedFiles, dot, onMatch)) {
       return false;
     }
   }
 
   if (matchConfig.any) {
-    if (!checkAny(matchConfig.any, changedFiles, dot)) {
+    if (!checkAny(matchConfig.any, changedFiles, dot, onMatch)) {
       return false;
     }
   }
@@ -228,7 +265,8 @@ function checkMatch(
 export function checkAny(
   matchConfigs: BaseMatchConfig[],
   changedFiles: string[],
-  dot: boolean
+  dot: boolean,
+  onMatch?: (path: string) => void
 ): boolean {
   core.debug(`  checking "any" patterns`);
   if (
@@ -248,7 +286,14 @@ export function checkAny(
     }
 
     if (matchConfig.changedFiles) {
-      if (checkAnyChangedFiles(changedFiles, matchConfig.changedFiles, dot)) {
+      if (
+        checkAnyChangedFiles(
+          changedFiles,
+          matchConfig.changedFiles,
+          dot,
+          onMatch
+        )
+      ) {
         core.debug(`  "any" patterns matched`);
         return true;
       }
@@ -270,7 +315,8 @@ export function checkAny(
 export function checkAll(
   matchConfigs: BaseMatchConfig[],
   changedFiles: string[],
-  dot: boolean
+  dot: boolean,
+  onMatch?: (path: string) => void
 ): boolean {
   core.debug(`  checking "all" patterns`);
   if (
@@ -295,7 +341,14 @@ export function checkAll(
         return false;
       }
 
-      if (!checkAllChangedFiles(changedFiles, matchConfig.changedFiles, dot)) {
+      if (
+        !checkAllChangedFiles(
+          changedFiles,
+          matchConfig.changedFiles,
+          dot,
+          onMatch
+        )
+      ) {
         core.debug(`  "all" patterns did not match`);
         return false;
       }
