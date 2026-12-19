@@ -93,7 +93,8 @@ export function toChangedFilesMatchConfig(
 export function checkAnyChangedFiles(
   changedFiles: string[],
   globPatternsConfigs: ChangedFilesGlobPatternsConfig[],
-  dot: boolean
+  dot: boolean,
+  onMatch?: (path: string) => void
 ): boolean {
   core.debug(`   checking "changed-files" patterns`);
 
@@ -103,7 +104,8 @@ export function checkAnyChangedFiles(
         checkIfAnyGlobMatchesAnyFile(
           changedFiles,
           globPatternsConfig.anyGlobToAnyFile,
-          dot
+          dot,
+          onMatch
         )
       ) {
         core.debug(`   "changed-files" matched`);
@@ -116,7 +118,8 @@ export function checkAnyChangedFiles(
         checkIfAnyGlobMatchesAllFiles(
           changedFiles,
           globPatternsConfig.anyGlobToAllFiles,
-          dot
+          dot,
+          onMatch
         )
       ) {
         core.debug(`   "changed-files" matched`);
@@ -129,7 +132,8 @@ export function checkAnyChangedFiles(
         checkIfAllGlobsMatchAnyFile(
           changedFiles,
           globPatternsConfig.allGlobsToAnyFile,
-          dot
+          dot,
+          onMatch
         )
       ) {
         core.debug(`   "changed-files" matched`);
@@ -142,7 +146,8 @@ export function checkAnyChangedFiles(
         checkIfAllGlobsMatchAllFiles(
           changedFiles,
           globPatternsConfig.allGlobsToAllFiles,
-          dot
+          dot,
+          onMatch
         )
       ) {
         core.debug(`   "changed-files" matched`);
@@ -158,7 +163,8 @@ export function checkAnyChangedFiles(
 export function checkAllChangedFiles(
   changedFiles: string[],
   globPatternsConfigs: ChangedFilesGlobPatternsConfig[],
-  dot: boolean
+  dot: boolean,
+  onMatch?: (path: string) => void
 ): boolean {
   core.debug(`   checking "changed-files" patterns`);
 
@@ -168,7 +174,8 @@ export function checkAllChangedFiles(
         !checkIfAnyGlobMatchesAnyFile(
           changedFiles,
           globPatternsConfig.anyGlobToAnyFile,
-          dot
+          dot,
+          onMatch
         )
       ) {
         core.debug(`   "changed-files" did not match`);
@@ -181,7 +188,8 @@ export function checkAllChangedFiles(
         !checkIfAnyGlobMatchesAllFiles(
           changedFiles,
           globPatternsConfig.anyGlobToAllFiles,
-          dot
+          dot,
+          onMatch
         )
       ) {
         core.debug(`   "changed-files" did not match`);
@@ -194,7 +202,8 @@ export function checkAllChangedFiles(
         !checkIfAllGlobsMatchAnyFile(
           changedFiles,
           globPatternsConfig.allGlobsToAnyFile,
-          dot
+          dot,
+          onMatch
         )
       ) {
         core.debug(`   "changed-files" did not match`);
@@ -207,7 +216,8 @@ export function checkAllChangedFiles(
         !checkIfAllGlobsMatchAllFiles(
           changedFiles,
           globPatternsConfig.allGlobsToAllFiles,
-          dot
+          dot,
+          onMatch
         )
       ) {
         core.debug(`   "changed-files" did not match`);
@@ -223,7 +233,8 @@ export function checkAllChangedFiles(
 export function checkIfAnyGlobMatchesAnyFile(
   changedFiles: string[],
   globs: string[],
-  dot: boolean
+  dot: boolean,
+  onMatch?: (path: string) => void
 ): boolean {
   core.debug(`    checking "any-glob-to-any-file" config patterns`);
   const matchers = globs.map(g => new Minimatch(g, {dot}));
@@ -243,6 +254,7 @@ export function checkIfAnyGlobMatchesAnyFile(
       core.debug(
         `     "${printPattern(matcher)}" pattern matched ${matchedFile}`
       );
+      onMatch?.(matchedFile);
       return true;
     }
   }
@@ -254,7 +266,8 @@ export function checkIfAnyGlobMatchesAnyFile(
 export function checkIfAllGlobsMatchAnyFile(
   changedFiles: string[],
   globs: string[],
-  dot: boolean
+  dot: boolean,
+  onMatch?: (path: string) => void
 ): boolean {
   core.debug(`    checking "all-globs-to-any-file" config patterns`);
   const matchers = globs.map(g => new Minimatch(g, {dot}));
@@ -281,6 +294,7 @@ export function checkIfAllGlobsMatchAnyFile(
     }
 
     core.debug(`    all patterns matched ${changedFile}`);
+    onMatch?.(changedFile);
     return true;
   }
 
@@ -291,7 +305,8 @@ export function checkIfAllGlobsMatchAnyFile(
 export function checkIfAnyGlobMatchesAllFiles(
   changedFiles: string[],
   globs: string[],
-  dot: boolean
+  dot: boolean,
+  onMatch?: (path: string) => void
 ): boolean {
   core.debug(`    checking "any-glob-to-all-files" config patterns`);
   const matchers = globs.map(g => new Minimatch(g, {dot}));
@@ -318,6 +333,7 @@ export function checkIfAnyGlobMatchesAllFiles(
     }
 
     core.debug(`    "${printPattern(matcher)}" pattern matched all files`);
+    if (changedFiles.length) onMatch?.(changedFiles[0]);
     return true;
   }
 
@@ -328,7 +344,8 @@ export function checkIfAnyGlobMatchesAllFiles(
 export function checkIfAllGlobsMatchAllFiles(
   changedFiles: string[],
   globs: string[],
-  dot: boolean
+  dot: boolean,
+  onMatch?: (path: string) => void
 ): boolean {
   core.debug(`    checking "all-globs-to-all-files" config patterns`);
   const matchers = globs.map(g => new Minimatch(g, {dot}));
@@ -356,5 +373,6 @@ export function checkIfAllGlobsMatchAllFiles(
   }
 
   core.debug(`    all patterns matched all files`);
+  if (changedFiles.length) onMatch?.(changedFiles[0]);
   return true;
 }

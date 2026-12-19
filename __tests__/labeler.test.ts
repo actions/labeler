@@ -333,6 +333,20 @@ describe('toMatchConfig', () => {
 });
 
 describe('checkMatchConfigs', () => {
+  it.each([
+    'anyGlobToAnyFile',
+    'allGlobsToAnyFile',
+    'anyGlobToAllFiles',
+    'allGlobsToAllFiles'
+  ])('reports a matching path for %s', rule => {
+    const onMatch = jest.fn();
+    const config = {all: [{changedFiles: [{[rule]: ['*.ts']}]}]};
+    expect(
+      checkMatchConfigs(['one.ts', 'two.ts'], [config], false, onMatch)
+    ).toBe(true);
+    expect(onMatch).toHaveBeenCalledWith('one.ts');
+  });
+
   describe('when a single match config is provided', () => {
     const matchConfig: MatchConfig[] = [
       {any: [{changedFiles: [{anyGlobToAnyFile: ['*.txt']}]}]}

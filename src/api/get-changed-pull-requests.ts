@@ -23,7 +23,7 @@ export async function* getPullRequests(
     }
 
     core.debug(`fetching changed files for pr #${prNumber}`);
-    const changedFiles: string[] = await getChangedFiles(client, prNumber);
+    const {changedFiles, filesByPath} = await getChangedFiles(client, prNumber);
     if (!changedFiles.length) {
       core.warning(`Pull request #${prNumber} has no changed files, skipping`);
       continue;
@@ -32,7 +32,8 @@ export async function* getPullRequests(
     yield {
       data: prData,
       number: prNumber,
-      changedFiles
+      changedFiles,
+      filesByPath
     };
   }
 }

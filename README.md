@@ -341,6 +341,16 @@ Labeler provides the following outputs:
 |--------------|-----------------------------------------------------------|
 | `new-labels` | A comma-separated list of all new labels                  |
 | `all-labels` | A comma-separated list of all labels that the PR contains |
+| `new-label-matches` | JSON array with one matching path and available change locations per new file-based label |
+
+For example, a review workflow can use `new-label-matches` to point a reviewer to a change in a newly labeled component without fetching the diff again.
+
+```json
+[{"label":"frontend","path":"src/App.ts","firstAddedLine":28,"firstRemovedLine":26}]
+```
+
+The path is the first successful file match encountered during rule evaluation. Lines give review locations, not labeling criteria. They are one-based on the PR head for additions and the base for removals (use `previousPath` when supplied for renames). Only changes visible in the GitHub file patch are reported. Unavailable fields are omitted, including line numbers for binary files. Preexisting labels, skipped labels and branch-only matches have no entry. Treat paths as untrusted and use an environment variable instead of interpolating this output into shell commands.
+
 
 The outputs are calculated from the pull request label snapshot used by the
 action and the label changes it successfully applies. A label added
