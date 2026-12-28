@@ -451,6 +451,54 @@ describe('configUsesChangedFiles', () => {
   });
 });
 
+describe('labeler configuration loading', () => {
+  const client = {} as ReturnType<typeof github.getOctokit>;
+  const configPath = '.github/labeler.yml';
+
+  beforeEach(() => {
+    jest.resetAllMocks();
+    jest.mocked(github.getOctokit).mockReturnValue(client);
+    jest
+      .mocked(core.getInput)
+      .mockImplementation(name =>
+        name === 'configuration-path' ? configPath : 'token'
+      );
+    jest.mocked(core.getMultilineInput).mockReturnValue(['123', '456']);
+  });
+
+  it('loads one configuration and applies it to each pull request', async () => {
+    getPullRequestsMock.mockReturnValue([
+      {number: 123, data: {labels: []}, changedFiles: ['main.ts']},
+      {number: 456, data: {labels: []}, changedFiles: ['README.md']}
+    ]);
+    const rule = (glob: string): MatchConfig[] => [
+      {any: [{changedFiles: [{anyGlobToAnyFile: [glob]}]}]}
+    ];
+    getLabelConfigsMock.mockResolvedValue({
+      labelConfigs: new Map([
+        ['code', rule('*.ts')],
+        ['docs', rule('*.md')]
+      ])
+    });
+
+    await labeler();
+
+    expect(getLabelConfigsMock).toHaveBeenCalledTimes(1);
+    expect(getLabelConfigsMock).toHaveBeenCalledWith(client, configPath);
+    expect(addLabelsMock).toHaveBeenNthCalledWith(1, client, 123, ['code']);
+    expect(addLabelsMock).toHaveBeenNthCalledWith(2, client, 456, ['docs']);
+  });
+
+  it('does not load configuration when no pull request is eligible', async () => {
+    getPullRequestsMock.mockReturnValue([]);
+
+    await labeler();
+
+    expect(getLabelConfigsMock).not.toHaveBeenCalled();
+    expect(addLabelsMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('labeler error handling', () => {
   const mockClient = {} as any;
   const mockPullRequest = {

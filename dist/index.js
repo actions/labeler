@@ -46068,8 +46068,10 @@ async function labeler() {
     }
     const client = getOctokit(token, {}, retry);
     const pullRequests = getPullRequests(client, prNumbers);
+    let config;
     for await (const pullRequest of pullRequests) {
-        const { labelConfigs, changedFilesLimit, maxFilesChanged } = await getLabelConfigs(client, configPath);
+        config ??= await getLabelConfigs(client, configPath);
+        const { labelConfigs, changedFilesLimit, maxFilesChanged } = config;
         // Check if total changed files exceeds the max-files-changed threshold
         const skipChangedFilesLabeling = maxFilesChanged !== undefined &&
             pullRequest.changedFiles.length > maxFilesChanged;
