@@ -6,6 +6,7 @@ import {getInputs} from './get-inputs/index.js';
 
 import {
   BaseMatchConfig,
+  type LabelConfigResult,
   MatchConfig,
   configUsesChangedFiles
 } from './api/get-label-configs.js';
@@ -36,10 +37,11 @@ export async function labeler() {
   const client: ClientType = github.getOctokit(token, {}, pluginRetry.retry);
 
   const pullRequests = api.getPullRequests(client, prNumbers);
+  let config: LabelConfigResult | undefined;
 
   for await (const pullRequest of pullRequests) {
-    const {labelConfigs, changedFilesLimit, maxFilesChanged} =
-      await api.getLabelConfigs(client, configPath);
+    config ??= await api.getLabelConfigs(client, configPath);
+    const {labelConfigs, changedFilesLimit, maxFilesChanged} = config;
 
     // Check if total changed files exceeds the max-files-changed threshold
     const skipChangedFilesLabeling =
