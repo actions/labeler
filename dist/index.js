@@ -38576,7 +38576,7 @@ const getChangedFiles = async (client, prNumber) => {
 
 
 
-async function* getPullRequests(client, prNumbers) {
+async function* getPullRequests(client, prNumbers, failOnMissingPr) {
     for (const prNumber of prNumbers) {
         core_debug(`looking for pr #${prNumber}`);
         let prData;
@@ -38589,6 +38589,9 @@ async function* getPullRequests(client, prNumbers) {
             prData = result.data;
         }
         catch {
+            if (failOnMissingPr) {
+                throw new Error(`Could not retrieve pull request #${prNumber}. Check that it exists and the workflow token can read pull requests.`);
+            }
             warning(`Could not find pull request #${prNumber}, skipping`);
             continue;
         }
@@ -46039,6 +46042,7 @@ const getInputs = () => ({
     configPath: getInput('configuration-path', { required: true }),
     syncLabels: getBooleanInput('sync-labels'),
     dot: getBooleanInput('dot'),
+    failOnMissingPr: getBooleanInput('fail-on-missing-pr'),
     prNumbers: getPrNumbers()
 });
 
@@ -46061,13 +46065,16 @@ const run = () => labeler().catch(error => {
     setFailed(error.message);
 });
 async function labeler() {
-    const { token, configPath, syncLabels, dot, prNumbers } = getInputs();
+    const { token, configPath, syncLabels, dot, failOnMissingPr, prNumbers } = getInputs();
     if (!prNumbers.length) {
+        if (failOnMissingPr) {
+            throw new Error('Could not get pull request number(s). Provide pr-number or run on a pull request event.');
+        }
         warning('Could not get pull request number(s), exiting');
         return;
     }
     const client = getOctokit(token, {}, retry);
-    const pullRequests = getPullRequests(client, prNumbers);
+    const pullRequests = getPullRequests(client, prNumbers, failOnMissingPr);
     for await (const pullRequest of pullRequests) {
         const { labelConfigs, changedFilesLimit, maxFilesChanged } = await getLabelConfigs(client, configPath);
         // Check if total changed files exceeds the max-files-changed threshold
