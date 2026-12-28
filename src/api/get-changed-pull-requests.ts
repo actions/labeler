@@ -5,7 +5,8 @@ import {ClientType} from './types.js';
 
 export async function* getPullRequests(
   client: ClientType,
-  prNumbers: number[]
+  prNumbers: number[],
+  failOnMissingPr: boolean
 ) {
   for (const prNumber of prNumbers) {
     core.debug(`looking for pr #${prNumber}`);
@@ -18,6 +19,11 @@ export async function* getPullRequests(
       });
       prData = result.data;
     } catch {
+      if (failOnMissingPr) {
+        throw new Error(
+          `Could not retrieve pull request #${prNumber}. Check that it exists and the workflow token can read pull requests.`
+        );
+      }
       core.warning(`Could not find pull request #${prNumber}, skipping`);
       continue;
     }

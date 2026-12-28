@@ -120,6 +120,7 @@ const configureInput = (
     'sync-labels': boolean;
     dot: boolean;
     'pr-number': string[];
+    'fail-on-missing-pr': boolean;
   }>
 ) => {
   coreGetInputMock.mockImplementation(
@@ -573,6 +574,73 @@ describe('run', () => {
       'all-labels',
       'manually-added,touched-a-pdf-file'
     );
+  });
+
+  it('fails before calling the API when no PR number is available in strict mode', async () => {
+    configureInput({'fail-on-missing-pr': true});
+    const originalNumber = mockGithubContext.payload.pull_request.number;
+    delete mockGithubContext.payload.pull_request.number;
+    try {
+      await run();
+    } finally {
+      mockGithubContext.payload.pull_request.number = originalNumber;
+    }
+
+    expect(coreSetFailedMock).toHaveBeenCalledWith(
+      expect.stringContaining('Could not get pull request number(s)')
+    );
+    expect(getPullMock).not.toHaveBeenCalled();
+  });
+
+  it.each([403, 404])(
+    'fails on a PR lookup returning HTTP %i in strict mode',
+    async status => {
+      configureInput({'pr-number': ['104', '150'], 'fail-on-missing-pr': true});
+      getPullMock.mockRejectedValueOnce({status});
+
+      await run();
+
+      expect(coreSetFailedMock).toHaveBeenCalledWith(
+        expect.stringContaining('Could not retrieve pull request #104')
+      );
+      expect(getPullMock).toHaveBeenCalledTimes(1);
+      expect(paginateMock).not.toHaveBeenCalled();
+      expect(addLabelsMock).not.toHaveBeenCalled();
+    }
+  );
+
+  it('skips a missing PR by default and continues to the next PR', async () => {
+    configureInput({'pr-number': ['104', '150']});
+    usingLabelerConfigYaml('only_pdfs.yml');
+    mockGitHubResponseChangedFiles('foo.pdf');
+    getPullMock.mockRejectedValueOnce({status: 404});
+
+    await run();
+
+    expect(coreWarningMock).toHaveBeenCalledWith(
+      'Could not find pull request #104, skipping'
+    );
+    expect(getPullMock).toHaveBeenCalledTimes(2);
+    expect(addLabelsMock).toHaveBeenCalledWith({
+      owner: 'monalisa',
+      repo: 'helloworld',
+      issue_number: 150,
+      labels: ['touched-a-pdf-file']
+    });
+    expect(coreSetFailedMock).not.toHaveBeenCalled();
+  });
+
+  it('still skips a retrieved PR without file changes in strict mode', async () => {
+    configureInput({'pr-number': ['104'], 'fail-on-missing-pr': true});
+    mockGitHubResponseChangedFiles();
+
+    await run();
+
+    expect(coreWarningMock).toHaveBeenCalledWith(
+      'Pull request #104 has no changed files, skipping'
+    );
+    expect(addLabelsMock).not.toHaveBeenCalled();
+    expect(coreSetFailedMock).not.toHaveBeenCalled();
   });
 
   it('(with pr-number: non-numeric string) warns and makes no API call', async () => {

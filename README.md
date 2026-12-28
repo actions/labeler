@@ -277,6 +277,11 @@ Various inputs are defined in [`action.yml`](action.yml) to let you configure th
 | `sync-labels`        | Whether to remove configured labels when they no longer match. Labels not present in the labeler configuration are never removed.                                         | `false`               |
 | `dot`                | Whether or not to auto-include paths starting with dot (e.g. `.github`)                                                                                                  | `true`               |
 | `pr-number`          | The number(s) of pull request to update, rather than detecting from the workflow context                                                                                 | N/A                   |
+| `fail-on-missing-pr` | Fail the action when no valid PR number is available or a requested pull request cannot be retrieved.                                                                    | `false`               |
+
+Set `fail-on-missing-pr: true` when later workflow steps depend on labeling.
+When processing multiple pull requests, labeler stops at the first failed
+lookup. Labels already updated for earlier pull requests remain applied.
 
 When `sync-labels` is enabled, labeler synchronizes only labels whose names are
 present in the labeler configuration. Matching configured labels are added in

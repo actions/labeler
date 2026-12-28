@@ -21,6 +21,10 @@ inputs:
   pr-number:
     description: 'The pull request number(s)'
     required: false
+  fail-on-missing-pr:
+    description: 'Fail the action if no pull request number is available or a requested pull request cannot be retrieved'
+    default: false
+    required: false
 
 outputs:
   new-labels:

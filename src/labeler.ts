@@ -26,16 +26,22 @@ export const run = () =>
   });
 
 export async function labeler() {
-  const {token, configPath, syncLabels, dot, prNumbers} = getInputs();
+  const {token, configPath, syncLabels, dot, failOnMissingPr, prNumbers} =
+    getInputs();
 
   if (!prNumbers.length) {
+    if (failOnMissingPr) {
+      throw new Error(
+        'Could not get pull request number(s). Provide pr-number or run on a pull request event.'
+      );
+    }
     core.warning('Could not get pull request number(s), exiting');
     return;
   }
 
   const client: ClientType = github.getOctokit(token, {}, pluginRetry.retry);
 
-  const pullRequests = api.getPullRequests(client, prNumbers);
+  const pullRequests = api.getPullRequests(client, prNumbers, failOnMissingPr);
 
   for await (const pullRequest of pullRequests) {
     const {labelConfigs, changedFilesLimit, maxFilesChanged} =
